@@ -27,7 +27,7 @@ jobs:
       release_id: ${{ steps.release.outputs.id }}
       upload_url: ${{ steps.release.outputs.upload_url }}
 
-  prepare_workspace:
+  prepare_workspace_and_toolchain:
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -119,36 +119,6 @@ jobs:
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
 
-    - name: Pack workspace # to prevent invalid path error
-      run: |
-        tar -zcf workspace.tar.gz project
-
-    - name: Upload prepared workspace
-      uses: actions/upload-artifact@v7
-      with:
-        name: workspace_${{ matrix.VERSION }}_${{ matrix.SET }}
-        path: workspace.tar.gz
-        retention-days: 3
-
-  build_toolchain:
-    needs: prepare_workspace
-    runs-on: ubuntu-22.04
-    strategy:
-      matrix:
-        VERSION: ['25.12']
-        SET: [docker, non-docker]
-
-    steps:
-
-    - name: Download prepared workspace
-      uses: actions/download-artifact@v8
-      with:
-        name: workspace_${{ matrix.VERSION }}_${{ matrix.SET }}
-
-    - name: Unpack workspace
-      run: |
-        tar -zxf workspace.tar.gz
-
     - name: Compile toolchain
       id: compile
       continue-on-error: true
@@ -163,19 +133,19 @@ jobs:
         cd project/friendlywrt
         make -j1 V=s toolchain/install
 
-    - name: Pack toolchain # to prevent case insensitive warning, maybe also download fail error
+    - name: Pack workspace # to prevent invalid path error
       run: |
-        tar -zcf toolchain.tar.gz project/friendlywrt/staging_dir
+        tar -zcf workspace.tar.gz project
 
-    - name: Upload built toolchain
+    - name: Upload prepared workspace
       uses: actions/upload-artifact@v7
       with:
-        name: toolchain_${{ matrix.VERSION }}_${{ matrix.SET }}
-        path: toolchain.tar.gz
-        retention-days: 3
+        name: workspace_${{ matrix.VERSION }}_${{ matrix.SET }}
+        path: workspace.tar.gz
+        retention-days: 2
 
   build_rootfs:
-    needs: [prepare_release, build_toolchain]
+    needs: [prepare_workspace_and_toolchain]
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -225,21 +195,6 @@ jobs:
     - name: Unpack workspace
       run: |
         tar -zxf workspace.tar.gz
-
-    - name: Download built toolchain
-      uses: actions/download-artifact@v8
-      with:
-        name: toolchain_${{ matrix.VERSION }}_${{ matrix.SET }}
-
-    - name: Unpack toolthain
-      run: |
-        tar -zxf toolchain.tar.gz
-
-    - name: Skip toolchain build # https://github.com/stupidloud/cachewrtbuild/blob/1dd9243/fetch.js#L65-L66C27
-      run: |
-        cd project/friendlywrt
-        sed -i 's/ $(tool.*\/stamp-compile)//;' Makefile
-        sed -i 's/ $(tool.*\/stamp-install)//;' Makefile
 
     - name: Compile friendlyWrt
       id: compile
